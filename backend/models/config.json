@@ -1,0 +1,26 @@
+{
+  "sequence_length": 24,
+  "embedding_dim": 128,
+  "attention_heads": 8,
+  "encoder_layers": 4,
+  "dropout": 0.1,
+  "batch_size": 32,
+  "learning_rate": 0.0001,
+  "epochs": 50,
+  "seed": 42,
+  "feature_columns": [
+    "cpu_utilization_pct",
+    "memory_utilization_pct",
+    "disk_utilization_pct",
+    "network_in_mbps",
+    "network_out_mbps",
+    "disk_io_wait_ms",
+    "host_temperature_c",
+    "vm_latency_ms",
+    "packet_loss_pct",
+    "context_switches_per_sec",
+    "run_queue_length"
+  ],
+  "threshold": 0.003179006977006793,
+  "device": "cpu"
+}
