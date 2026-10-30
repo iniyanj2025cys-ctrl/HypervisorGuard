@@ -14,7 +14,7 @@ from ml.inference import score_split
 from ml.evaluation import evaluate
 
 ROOT=Path(__file__).resolve().parent; DATA=ROOT/"data"; MODEL_DIR=ROOT/"models"; DB=ROOT/"database"/"hypervisorguard.sqlite"
-DEFAULT=DATA/"hypervisor_telemetry_synthetic.csv"; ACTIVE=DATA/"active_dataset.csv"
+DEFAULT=DATA/"hypervisor_telemetry.csv"; ACTIVE=DATA/"active_dataset.csv"
 app=FastAPI(title="HypervisorGuard API",version="1.0.0")
 app.add_middleware(CORSMiddleware,allow_origins=["*"],allow_methods=["*"],allow_headers=["*"])
 training={"state":"idle","epoch":0,"total_epochs":50,"progress":0,"train_loss":None,"validation_loss":None,"history":[]}
@@ -56,7 +56,7 @@ async def upload(file:UploadFile=File(...)):
 @app.get("/api/dataset/summary")
 def dataset_summary():
     raw=pd.read_csv(dataset_path()); df=data(); counts=raw.get("is_anomaly",pd.Series(dtype=int)).value_counts().to_dict()
-    return {"available":True,"synthetic":True,"filename":dataset_path().name,"total_records":len(raw),"valid_records":len(df),"total_nodes":int(df.node_id.nunique()),"anomalies":int(counts.get(1,0)),"normal":int(counts.get(0,0)),"anomaly_types":raw.loc[raw.get("is_anomaly",0)==1,"anomaly_type"].value_counts().to_dict() if "anomaly_type" in raw else {},"missing_values":raw.isna().sum().to_dict(),"duplicates":int(raw.duplicated().sum()),"features":FEATURES,"correlation":df[FEATURES].corr().fillna(0).to_dict(),"columns":list(raw.columns),"splits":raw.split.value_counts().to_dict() if "split" in raw else {}}
+    return {"available":True,"sample_data":True,"filename":dataset_path().name,"total_records":len(raw),"valid_records":len(df),"total_nodes":int(df.node_id.nunique()),"anomalies":int(counts.get(1,0)),"normal":int(counts.get(0,0)),"anomaly_types":raw.loc[raw.get("is_anomaly",0)==1,"anomaly_type"].value_counts().to_dict() if "anomaly_type" in raw else {},"missing_values":raw.isna().sum().to_dict(),"duplicates":int(raw.duplicated().sum()),"features":FEATURES,"correlation":df[FEATURES].corr().fillna(0).to_dict(),"columns":list(raw.columns),"splits":raw.split.value_counts().to_dict() if "split" in raw else {}}
 @app.get("/api/dataset/preview")
 def preview(limit:int=Query(30,ge=1,le=200),offset:int=0):
     df=pd.read_csv(dataset_path()); return {"columns":list(df.columns),"rows":json.loads(df.iloc[offset:offset+limit].to_json(orient="records",date_format="iso")),"total":len(df)}
@@ -130,14 +130,27 @@ def explainability(index:int=Query(-1)):
     feature_mse=np.mean((reconstructed_scaled-x)**2,axis=0)
     total=float(feature_mse.mean()); original=g.iloc[-1][FEATURES].to_numpy(dtype=float)
     reconstructed=scaler.inverse_transform(reconstructed_scaled[-1:])[0]
-    contributions=sorted([{"name":f,"actual":float(a),"reconstructed":float(b),"absolute_error":float(abs(a-b)),"sequence_mse":float(mse),"contribution_pct":float(mse/feature_mse.sum()*100) if feature_mse.sum() else 0.0} for f,a,b,mse in zip(FEATURES,original,reconstructed,feature_mse)],key=lambda item:item["sequence_mse"],reverse=True)
+    normal=df[(df.node_id==r["node_id"])&(df.split=="train")&(df.is_anomaly==0)]
+    baseline_scope="this host's normal training readings"
+    if normal.empty:
+        normal=df[(df.split=="train")&(df.is_anomaly==0)]
+        baseline_scope="all hosts' normal training readings"
+    if normal.empty:
+        normal=df[df.is_anomaly==0]
+        baseline_scope="all labeled-normal readings"
+    start_values=g.iloc[0][FEATURES].to_numpy(dtype=float)
+    contributions=[]
+    for i,(feature,actual,predicted,mse) in enumerate(zip(FEATURES,original,reconstructed,feature_mse)):
+        reference=normal[feature].dropna()
+        median=float(reference.median()) if len(reference) else None
+        p95=float(reference.quantile(.95)) if len(reference) else None
+        start=float(start_values[i])
+        contributions.append({"name":feature,"actual":float(actual),"reconstructed":float(predicted),"absolute_error":float(abs(actual-predicted)),"sequence_mse":float(mse),"contribution_pct":float(mse/feature_mse.sum()*100) if feature_mse.sum() else 0.0,"window_start":start,"window_change":float(actual-start),"window_change_pct":float((actual-start)/abs(start)*100) if abs(start)>1e-9 else None,"window_min":float(g[feature].min()),"window_max":float(g[feature].max()),"normal_median":median,"normal_p95":p95,"above_normal_p95":bool(p95 is not None and actual>p95)})
+    contributions.sort(key=lambda item:item["sequence_mse"],reverse=True)
     margin=float(r["reconstruction_error"]-r["threshold"])
     prediction=bool(r["prediction"])
-    if prediction:
-        reason=f"The sequence reconstruction error ({r['reconstruction_error']:.6f}) exceeded the validation threshold ({r['threshold']:.6f}) by {margin:.6f} ({margin/max(r['threshold'],1e-12)*100:.1f}%)."
-    else:
-        reason=f"The sequence reconstruction error ({r['reconstruction_error']:.6f}) stayed below the validation threshold ({r['threshold']:.6f}) by {abs(margin):.6f}."
-    return {"available":True,"timestamp":r["timestamp"],"node_id":r["node_id"],"split":r["split"],"prediction":prediction,"ground_truth":bool(r["is_anomaly"]),"anomaly_type":r["anomaly_type"],"reconstruction_error":r["reconstruction_error"],"threshold":r["threshold"],"margin":margin,"reason":reason,"total_feature_mse":total,"features":contributions}
+    reason=f"The event was flagged because its {len(g)}-reading telemetry pattern differed from patterns learned from normal data. The readings below combine the largest model mismatches with features that rose above their normal range or changed by at least 10%; they are evidence, not a confirmed physical cause."
+    return {"available":True,"timestamp":r["timestamp"],"node_id":r["node_id"],"split":r["split"],"prediction":prediction,"ground_truth":bool(r["is_anomaly"]),"anomaly_type":r["anomaly_type"],"reconstruction_error":r["reconstruction_error"],"threshold":r["threshold"],"margin":margin,"reason":reason,"baseline_scope":baseline_scope,"sequence_length":int(cfg["sequence_length"]),"total_feature_mse":total,"features":contributions}
 @app.get("/api/reports")
 def reports(): return {"predictions_csv":"/api/reports/predictions.csv","events_csv":"/api/reports/events.csv","evaluation_json":"/api/evaluation"}
 @app.get("/api/reports/{kind}.csv")

@@ -1,10 +1,10 @@
 # HypervisorGuard
 
-HypervisorGuard is a local research prototype for hypervisor telemetry anomaly detection. It pairs a plain HTML/CSS/JavaScript dashboard with a FastAPI backend, SQLite prediction store, and a PyTorch Transformer Encoder Autoencoder. The included dataset is synthetic; results are not evidence of production infrastructure or cyberattack detection performance.
+HypervisorGuard is a local research prototype for hypervisor telemetry anomaly detection. It pairs a plain HTML/CSS/JavaScript dashboard with a FastAPI backend, SQLite prediction store, and a PyTorch Transformer Encoder Autoencoder. The included telemetry is a generated sample for research demonstrations; results are not evidence of production infrastructure or cyberattack detection performance.
 
 ## Included data and schema
 
-`backend/data/hypervisor_telemetry_synthetic.csv` is the supplied 20,000-row dataset (20 nodes, 14,000 train / 3,000 validation / 3,000 test rows, 1,377 labeled anomaly rows). It contains the 11 numeric telemetry features listed in the UI, plus timestamp, node ID, ground-truth labels, anomaly type, and split. The model uses only numeric telemetry features. Training fits its scaler on normal rows in the train split; the validation split selects the 99th percentile of normal sequence reconstruction error as threshold; test labels are used only for post-detection evaluation.
+`backend/data/hypervisor_telemetry.csv` is the supplied 20,000-row dataset (20 nodes, 14,000 train / 3,000 validation / 3,000 test rows, 1,377 labeled anomaly rows). It contains the 11 numeric telemetry features listed in the UI, plus timestamp, node ID, ground-truth labels, anomaly type, and split. The model uses only numeric telemetry features. Training fits its scaler on normal rows in the train split; the validation split selects the 99th percentile of normal sequence reconstruction error as threshold; test labels are used only for post-detection evaluation.
 
 ## Run locally
 
@@ -56,6 +56,6 @@ This delivery includes those artifacts already trained on the supplied dataset a
 ## Notes and limitations
 
 - Labels (`is_anomaly`, `anomaly_type`) and `split` are excluded from model features.
-- Windows are generated within each node; detection is grouped by node and split. Synthetic telemetry has limited realism, so scores and metrics are for research demonstration only.
+- Windows are generated within each node; detection is grouped by node and split. The sample telemetry has limited realism, so scores and metrics are for research demonstration only.
 - The dashboard reports reconstruction error, not calibrated probability.
 - Use a fresh Python virtual environment when changing dependency versions.
