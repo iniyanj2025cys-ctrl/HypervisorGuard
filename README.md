@@ -1,4 +1,4 @@
-# HypervisorGuard
+## HypervisorGuard
 
 HypervisorGuard is a local research prototype for hypervisor telemetry anomaly detection. It pairs a plain HTML/CSS/JavaScript dashboard with a FastAPI backend, SQLite prediction store, and a PyTorch Transformer Encoder Autoencoder. The included telemetry is a generated sample for research demonstrations; results are not evidence of production infrastructure or cyberattack detection performance.
 
